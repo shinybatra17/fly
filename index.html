@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Butterfly - Hand Tracking System</title>
+  <!-- Modern Web Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      background-color: #0b0f19;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.08) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(168, 85, 247, 0.08) 0px, transparent 50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+    }
+
+    .header-container {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    h1.title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 2.2rem;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      background: linear-gradient(135deg, #38bdf8 0%, #c084fc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 8px;
+    }
+
+    .hud-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 8px 20px;
+      border-radius: 30px;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    .hud-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 8px #38bdf8;
+    }
+
+    .hud-dot.scatter {
+      background: #f43f5e;
+      box-shadow: 0 0 8px #f43f5e;
+    }
+
+    .viewport {
+      position: relative;
+      width: 90vw;
+      max-width: 1080px;
+      aspect-ratio: 16 / 9;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 40px rgba(56, 189, 248, 0.15);
+      background: #020617;
+    }
+
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      transform: scaleX(-1);
+      object-fit: cover;
+    }
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+</head>
+<body>
+
+<div class="header-container">
+  <h1 class="title">Butterfly System</h1>
+  <div class="hud-bar">
+    <div class="hud-item">
+      <span class="hud-dot"></span> Point Index Finger: Draw (Spawns 2–3 butterflies)
+    </div>
+    <div style="color: rgba(255,255,255,0.2);">|</div>
+    <div class="hud-item">
+      <span class="hud-dot scatter"></span> Open Palm Wide: Instant Scatter
+    </div>
+  </div>
+</div>
+
+<div class="viewport">
+  <video id="webcam" autoplay playsinline></video>
+  <canvas id="output_canvas"></canvas>
+</div>
+
+<script>
+  const videoElement = document.getElementById('webcam');
+  const canvasElement = document.getElementById('output_canvas');
+  const canvasCtx = canvasElement.getContext('2d');
+
+  canvasElement.width = 1280;
+  canvasElement.height = 720;
+
+  const butterflies = [];
+  
+  const colorPalettes = [
+    { primary: '#38bdf8', secondary: '#0284c7' }, // Cyan
+    { primary: '#c084fc', secondary: '#7e22ce' }, // Purple
+    { primary: '#f43f5e', secondary: '#be123c' }, // Crimson
+    { primary: '#34d399', secondary: '#059669' }, // Emerald
+    { primary: '#fbbf24', secondary: '#d97706' }  // Gold
+  ];
+
+  class VectorButterfly {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.colors = colorPalettes[Math.floor(Math.random() * colorPalettes.length)];
+      this.scale = Math.random() * 0.35 + 0.55; 
+      this.isScattering = false;
+      this.vx = 0;
+      this.vy = 0;
+      this.rotation = Math.random() * Math.PI * 2;
+      this.vRot = 0;
+      this.alpha = 1;
+      this.wingAngle = Math.random() * Math.PI;
+      this.wingSpeed = Math.random() * 0.2 + 0.15;
+    }
+
+    startScatter() {
+      if (!this.isScattering) {
+        this.isScattering = true;
+        const angle = Math.random() * Math.PI * 2;
+        // 444 SPEED EXPLO
+        const speed = Math.random() * 300 + 300; 
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+        this.vRot = (Math.random() - 0.5) * 3;
+      }
+    }
+
+    update() {
+      this.wingAngle += this.wingSpeed;
+      
+      if (this.isScattering) {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.rotation += this.vRot;
+        this.alpha -= 0.4; // Instant vanish
+      }
+    }
+
+    draw(ctx) {
+      if (this.alpha <= 0) return;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, this.alpha);
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.rotation);
+      ctx.scale(this.scale, this.scale);
+
+      const wingFlap = Math.sin(this.wingAngle) * 0.6 + 0.4;
+
+      ctx.shadowColor = this.colors.primary;
+      ctx.shadowBlur = 10;
+
+      // Left Wing
+      ctx.save();
+      ctx.scale(wingFlap, 1);
+      ctx.fillStyle = this.colors.primary;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-25, -25, -35, 10, 0, 15);
+      ctx.bezierCurveTo(-20, 20, -15, 30, 0, 5);
+      ctx.fill();
+      ctx.restore();
+
+      // Right Wing
+      ctx.save();
+      ctx.scale(-wingFlap, 1);
+      ctx.fillStyle = this.colors.primary;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-25, -25, -35, 10, 0, 15);
+      ctx.bezierCurveTo(-20, 20, -15, 30, 0, 5);
+      ctx.fill();
+      ctx.restore();
+
+      // Body core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(0, 5, 2, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  const HAND_CONNECTIONS = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],
+    [13,17],[17,18],[18,19],[19,20],[0,17]
+  ];
+
+  function drawHandSkeleton(ctx, landmarks) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 2;
+
+    for (const [i, j] of HAND_CONNECTIONS) {
+      const p1 = landmarks[i];
+      const p2 = landmarks[j];
+      ctx.beginPath();
+      ctx.moveTo(p1.x * canvasElement.width, p1.y * canvasElement.height);
+      ctx.lineTo(p2.x * canvasElement.width, p2.y * canvasElement.height);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < landmarks.length; i++) {
+      const pt = landmarks[i];
+      const x = pt.x * canvasElement.width;
+      const y = pt.y * canvasElement.height;
+
+      ctx.fillStyle = (i === 8) ? '#f43f5e' : '#38bdf8';
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.shadowBlur = (i === 8) ? 10 : 4;
+
+      ctx.beginPath();
+      ctx.arc(x, y, (i === 8) ? 5 : 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function isOpenHand(landmarks) {
+    const thumb = landmarks[4];
+    const pinky = landmarks[20];
+    const dx = thumb.x - pinky.x;
+    const dy = thumb.y - pinky.y;
+    return Math.sqrt(dx * dx + dy * dy) > 0.42; 
+  }
+
+  // Store last finger tip coordinates per hand to calculate distance
+  const lastTips = {}; 
+
+  function onResults(results) {
+    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+      let anyOpenHand = false;
+
+      for (let h = 0; h < results.multiHandLandmarks.length; h++) {
+        const landmarks = results.multiHandLandmarks[h];
+        drawHandSkeleton(canvasCtx, landmarks);
+
+        if (isOpenHand(landmarks)) {
+          anyOpenHand = true;
+        } else {
+          const indexTip = landmarks[8];
+          const x = indexTip.x * canvasElement.width;
+          const y = indexTip.y * canvasElement.height;
+
+          const lastPos = lastTips[h];
+          
+          // Check distance moved since last point
+          if (!lastPos) {
+            lastTips[h] = { x, y };
+          } else {
+            const dist = Math.hypot(x - lastPos.x, y - lastPos.y);
+
+            // Spawn only 2 to 3 butterflies when finger moves far enough (> 35px)
+            if (dist > 35) {
+              const count = Math.floor(Math.random() * 2) + 2; // 2 or 3 butterflies
+              for (let k = 0; k < count; k++) {
+                const offsetX = (Math.random() - 0.5) * 20;
+                const offsetY = (Math.random() - 0.5) * 20;
+                butterflies.push(new VectorButterfly(x + offsetX, y + offsetY));
+              }
+              lastTips[h] = { x, y };
+            }
+          }
+        }
+      }
+
+      if (anyOpenHand) {
+        for (let i = 0; i < butterflies.length; i++) {
+          butterflies[i].startScatter();
+        }
+      }
+    }
+
+    // Render & clean up active butterflies
+    for (let i = butterflies.length - 1; i >= 0; i--) {
+      const b = butterflies[i];
+      b.update();
+      b.draw(canvasCtx);
+
+      if (b.alpha <= 0) {
+        butterflies.splice(i, 1);
+      }
+    }
+  }
+
+  const hands = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+
+  hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 0,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+
+  hands.onResults(onResults);
+
+  // ASYNC LOCK: Prevents lag by skipping video frames until the current frame is done processing
+  let isProcessingFrame = false;
+
+  const camera = new Camera(videoElement, {
+    onFrame: async () => {
+      if (isProcessingFrame) return; 
+      isProcessingFrame = true;
+      await hands.send({ image: videoElement });
+      isProcessingFrame = false;
+    },
+    width: 640,
+    height: 480
+  });
+
+  camera.start();
+</script>
+</body>
+</html>
